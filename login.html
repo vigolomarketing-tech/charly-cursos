@@ -4,6 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Login | FTZ Campus</title>
+  <script>
+    // La sesión se guarda por origen: http y https no la comparten.
+    if (location.protocol === "http:" && location.hostname === "fitnesstrainingzone.com") {
+      location.replace("https:" + location.href.slice(5));
+    }
+  </script>
 
   <style>
     body {
@@ -70,6 +76,22 @@
       font-size: 15px;
     }
 
+    button:disabled {
+      opacity: .6;
+      cursor: default;
+    }
+
+    button.link {
+      background: none;
+      color: #60d6ff;
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
     button:hover {
       opacity: .95;
     }
@@ -88,7 +110,7 @@
     }
 
     .message {
-      margin-top: 16px;
+      margin-bottom: 20px;
       padding: 12px;
       border-radius: 12px;
       background: rgba(255,255,255,0.05);
@@ -106,27 +128,41 @@
   <div class="container-login">
     <h1>FTZ Campus</h1>
 
-    <h2>Ingresar</h2>
-    <p>Si ya tenés cuenta, entrá con tus datos.</p>
+    <div class="message" id="messageBox" role="status"></div>
 
-    <input type="email" id="email" placeholder="Email">
-    <input type="password" id="password" placeholder="Contraseña">
-    <button onclick="login()">Ingresar al campus</button>
+    <form id="formNueva" onsubmit="guardarNuevaContrasena(event)" hidden>
+      <h2>Nueva contraseña</h2>
+      <p>Elegí una contraseña de al menos 6 caracteres.</p>
+      <input type="password" id="password_nueva" placeholder="Nueva contraseña" aria-label="Nueva contraseña" autocomplete="new-password" minlength="6" required>
+      <button type="submit">Guardar y entrar</button>
+    </form>
 
-    <div class="switch">¿No tenés cuenta? Registrate abajo 👇</div>
+    <div id="accesos">
+      <form onsubmit="login(event)">
+        <h2>Ingresar</h2>
+        <p>Si ya tenés cuenta, entrá con tus datos.</p>
 
-    <hr>
+        <input type="email" id="email" placeholder="Email" aria-label="Email" autocomplete="username" required>
+        <input type="password" id="password" placeholder="Contraseña" aria-label="Contraseña" autocomplete="current-password" required>
+        <button type="submit">Ingresar al campus</button>
+        <button type="button" class="link" onclick="recuperarContrasena(this)">Olvidé mi contraseña</button>
+      </form>
 
-    <h2>Inscribirme</h2>
-    <p>Completá tus datos para crear tu cuenta.</p>
+      <div class="switch">¿No tenés cuenta? Registrate abajo 👇</div>
 
-    <input type="text" id="nombre" placeholder="Nombre completo">
-    <input type="text" id="whatsapp" placeholder="WhatsApp">
-    <input type="email" id="email_reg" placeholder="Email">
-    <input type="password" id="password_reg" placeholder="Contraseña">
-    <button onclick="register()">Crear cuenta</button>
+      <hr>
 
-    <div class="message" id="messageBox"></div>
+      <form onsubmit="register(event)">
+        <h2>Inscribirme</h2>
+        <p>Completá tus datos para crear tu cuenta.</p>
+
+        <input type="text" id="nombre" placeholder="Nombre completo" aria-label="Nombre completo" autocomplete="name" required>
+        <input type="tel" id="whatsapp" placeholder="WhatsApp" aria-label="WhatsApp" autocomplete="tel" required>
+        <input type="email" id="email_reg" placeholder="Email" aria-label="Email" autocomplete="email" required>
+        <input type="password" id="password_reg" placeholder="Contraseña (mínimo 6 caracteres)" aria-label="Contraseña" autocomplete="new-password" minlength="6" required>
+        <button type="submit">Crear cuenta</button>
+      </form>
+    </div>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -134,6 +170,9 @@
   <script>
     const ADMIN_EMAIL = "fitnesstrainingzone16@gmail.com";
     const AUTH_CONFIRM_REDIRECT_URL = "https://vigolomarketing-tech.github.io/charly-cursos/login.html";
+
+    // Se lee antes de crear el cliente, que limpia el hash de la URL.
+    const ES_RECUPERACION = /[#&?]type=recovery(&|$)/.test(window.location.hash + window.location.search);
 
     const supabaseClient = window.supabase.createClient(
       "https://yfdiejyrhaaziceyeiuc.supabase.co",
@@ -158,6 +197,33 @@
       messageBox.style.color = isError
         ? "rgba(255,180,180,.95)"
         : "rgba(255,255,255,.85)";
+      messageBox.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+
+    function traducirError(error) {
+      const textos = {
+        invalid_credentials: "El email o la contraseña no son correctos. Si no te acordás la contraseña, tocá \"Olvidé mi contraseña\".",
+        email_not_confirmed: "Todavía no confirmaste tu email. Te reenviamos el link: revisá tu correo y la carpeta de spam.",
+        over_email_send_rate_limit: "Ya te enviamos un email hace un momento. Esperá un minuto y probá de nuevo.",
+        over_request_rate_limit: "Hubo muchos intentos seguidos. Esperá unos minutos y probá de nuevo.",
+        weak_password: "La contraseña es muy débil. Usá al menos 6 caracteres.",
+        same_password: "Esa ya es tu contraseña actual. Elegí una distinta.",
+        email_address_invalid: "Ese email no es válido. Revisá que esté bien escrito.",
+        user_already_exists: "Ese email ya tiene una cuenta. Ingresá con tu contraseña."
+      };
+      return textos[error.code] || "No se pudo completar. Revisá tu conexión y probá de nuevo. (" + error.message + ")";
+    }
+
+    async function conBoton(boton, tarea) {
+      boton.disabled = true;
+      try {
+        await tarea();
+      } catch (err) {
+        console.error(err);
+        showMessage("No se pudo conectar. Revisá tu conexión y probá de nuevo.", true);
+      } finally {
+        boton.disabled = false;
+      }
     }
 
     function getAuthParam(nombre) {
@@ -196,7 +262,7 @@
       const authError = getAuthParam("error_description") || getAuthParam("error");
       if (authError) {
         limpiarUrlAuth();
-        showMessage("No se pudo confirmar la cuenta: " + authError, true);
+        showMessage("El link venció o ya fue usado. Probá ingresar con tu contraseña; si no podés, tocá \"Olvidé mi contraseña\".", true);
         return;
       }
 
@@ -206,6 +272,13 @@
 
       if (error) {
         showMessage("No se pudo confirmar la sesion. Inicia sesion con tu email y contrasena.", true);
+        return;
+      }
+
+      if (ES_RECUPERACION && data.session) {
+        document.getElementById("accesos").hidden = true;
+        document.getElementById("formNueva").hidden = false;
+        messageBox.style.display = "none";
         return;
       }
 
@@ -222,69 +295,117 @@
       }
     }
 
-    async function register() {
+    function entrar(user, texto) {
+      const destino = destinoParaUsuario(user);
+      showMessage(texto + (destino === "admin.html" ? " Entrando al panel..." : " Entrando al campus..."));
+      setTimeout(() => {
+        window.location.href = destino;
+      }, 700);
+    }
+
+    function register(event) {
+      event.preventDefault();
       const nombre = document.getElementById("nombre").value.trim();
       const whatsapp = document.getElementById("whatsapp").value.trim();
       const email = document.getElementById("email_reg").value.trim();
       const password = document.getElementById("password_reg").value;
 
-      if (!nombre || !whatsapp || !email || !password) {
-        showMessage("Completá todos los campos para crear la cuenta.", true);
-        return;
-      }
-
-      const { data, error } = await supabaseClient.auth.signUp({
-        email: email,
-        password: password,
-        options: {
-          emailRedirectTo: AUTH_CONFIRM_REDIRECT_URL,
-          data: {
-            nombre: nombre,
-            whatsapp: whatsapp
+      return conBoton(event.submitter || event.target.querySelector("button"), async () => {
+        const { data, error } = await supabaseClient.auth.signUp({
+          email: email,
+          password: password,
+          options: {
+            emailRedirectTo: AUTH_CONFIRM_REDIRECT_URL,
+            data: {
+              nombre: nombre,
+              whatsapp: whatsapp
+            }
           }
+        });
+
+        // Supabase no manda mail ni da error si la cuenta ya existe: devuelve identities vacío.
+        const yaExiste = error
+          ? error.code === "user_already_exists"
+          : data.user && data.user.identities && data.user.identities.length === 0;
+
+        if (yaExiste) {
+          document.getElementById("email").value = email;
+          document.getElementById("password").focus({ preventScroll: true });
+          showMessage("Ya tenés una cuenta con ese email. Ingresá con tu contraseña o tocá \"Olvidé mi contraseña\".", true);
+        } else if (error) {
+          showMessage(traducirError(error), true);
+        } else if (data.session) {
+          entrar(data.session.user, "Cuenta creada.");
+        } else {
+          showMessage("Cuenta creada. Te enviamos un email a " + email + ": tocá el link para confirmar. Si no lo ves, revisá spam.");
         }
       });
-
-      if (error) {
-        showMessage("Error: " + error.message, true);
-      } else if (!data.session) {
-        showMessage("Cuenta creada. Revisá tu email para confirmar la cuenta antes de ingresar.");
-      } else {
-        showMessage("Cuenta creada correctamente. Ahora podés iniciar sesión.");
-      }
     }
 
-    async function login() {
+    function login(event) {
+      event.preventDefault();
       const email = document.getElementById("email").value.trim();
       const password = document.getElementById("password").value;
 
-      if (!email || !password) {
-        showMessage("Ingresá email y contraseña.", true);
-        return;
-      }
+      return conBoton(event.submitter || event.target.querySelector("button"), async () => {
+        const { data, error } = await supabaseClient.auth.signInWithPassword({
+          email: email,
+          password: password
+        });
 
-      const { data, error } = await supabaseClient.auth.signInWithPassword({
-        email: email,
-        password: password
-      });
-
-      if (error) {
-        showMessage("Error: " + error.message, true);
-      } else {
-        const user = data.user || (await supabaseClient.auth.getUser()).data.user;
-        if (!user || !user.email) {
-          showMessage("No se pudo confirmar el usuario autenticado.", true);
+        if (!error) {
+          entrar(data.user, "Ingreso correcto.");
           return;
         }
 
-        const destino = destinoParaUsuario(user);
-        showMessage(destino === "admin.html"
-          ? "Ingreso correcto. Entrando al panel..."
-          : "Ingreso correcto. Entrando al campus...");
-        setTimeout(() => {
-          window.location.href = destino;
-        }, 700);
+        if (error.code === "email_not_confirmed") {
+          const { error: errorReenvio } = await supabaseClient.auth.resend({
+            type: "signup",
+            email: email,
+            options: { emailRedirectTo: AUTH_CONFIRM_REDIRECT_URL }
+          });
+          showMessage(traducirError(errorReenvio || error), true);
+          return;
+        }
+
+        showMessage(traducirError(error), true);
+      });
+    }
+
+    function recuperarContrasena(boton) {
+      const campo = document.getElementById("email");
+      const email = campo.value.trim();
+
+      if (!email || !campo.checkValidity()) {
+        showMessage("Escribí tu email en \"Ingresar\" y volvé a tocar \"Olvidé mi contraseña\".", true);
+        campo.focus({ preventScroll: true });
+        return;
       }
+
+      return conBoton(boton, async () => {
+        const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+          redirectTo: AUTH_CONFIRM_REDIRECT_URL
+        });
+        if (error) {
+          showMessage(traducirError(error), true);
+        } else {
+          showMessage("Si " + email + " tiene una cuenta, te llega un email para crear una contraseña nueva. Revisá también spam.");
+        }
+      });
+    }
+
+    function guardarNuevaContrasena(event) {
+      event.preventDefault();
+      const password = document.getElementById("password_nueva").value;
+
+      return conBoton(event.submitter || event.target.querySelector("button"), async () => {
+        const { data, error } = await supabaseClient.auth.updateUser({ password: password });
+        if (error) {
+          showMessage(traducirError(error), true);
+        } else {
+          entrar(data.user, "Contraseña guardada.");
+        }
+      });
     }
 
     procesarRetornoAuth();

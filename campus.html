@@ -4,6 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Campus | FTZ Campus</title>
+  <script>
+    // La sesión se guarda por origen: http y https no la comparten.
+    if (location.protocol === "http:" && location.hostname === "fitnesstrainingzone.com") {
+      location.replace("https:" + location.href.slice(5));
+    }
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <style>
